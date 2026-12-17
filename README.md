@@ -23,7 +23,7 @@ Personal config files for my Linux desktop: the **Mango** window manager with th
       <sub>Noctalia launcher</sub>
     </td>
     <td align="center" width="50%">
-      <img src="Screenshots/fastfetch.png" alt="fastfetch" width="100%"><br>
+      <img src="Screenshots/fastfetch.png" alt="fastfetch.png" width="100%"><br>
       <sub>fastfetch</sub>
     </td>
   </tr>
