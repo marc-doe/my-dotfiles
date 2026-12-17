@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="my-dotfiles" width="100%">
+  <img src="banner.svg" alt="my-dotfiles" width="100%">
 </p>
 
 <p align="center">
@@ -13,17 +13,17 @@ Personal config files for my Linux desktop: the **Mango** window manager with th
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/bar.png" alt="Noctalia bar" width="100%">
+  <img src="Screenshots/bar.png" alt="Noctalia bar" width="100%">
 </p>
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="screenshots/launcher.png" alt="Noctalia launcher" width="100%"><br>
+      <img src="Screenshots/launcher.png" alt="Noctalia launcher" width="100%"><br>
       <sub>Noctalia launcher</sub>
     </td>
     <td align="center" width="50%">
-      <img src="screenshots/fastfetch.png" alt="fastfetch" width="100%"><br>
+      <img src="Screenshots/fastfetch.png" alt="fastfetch" width="100%"><br>
       <sub>fastfetch</sub>
     </td>
   </tr>
