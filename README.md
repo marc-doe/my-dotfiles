@@ -5,7 +5,7 @@
 <p align="center">
   <img src="https://img.shields.io/github/license/marcdoe321-ui/my-dotfiles?color=c5c0ff&labelColor=131318" alt="license">
   <img src="https://img.shields.io/github/last-commit/marcdoe321-ui/my-dotfiles?color=ebb8d0&labelColor=131318" alt="last commit">
-  <img src="https://img.shields.io/github/repo-size/marcdoe321-ui/my-dotfiles?color=c5c0ff&labelColor=131318" alt="repo size">
+  <img src="https://img.shields.io/badge/size-7%20MB-c5c0ff?labelColor=131318" alt="repo size">
 </p>
 
 Personal config files for my Linux desktop: the **Mango** window manager with the **Noctalia** shell, plus **fish** and **fastfetch**. Everything installs through an interactive menu, so you can pick only the parts you want.
