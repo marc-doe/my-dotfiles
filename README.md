@@ -38,7 +38,7 @@ Personal config files for my Linux desktop: the **Mango** window manager with th
 | **Fish** | Shell config, greeting, prompt, PATH | `~/.config/fish/` |
 | **Fastfetch** | System info themes | `~/.config/fastfetch/` |
 | **Sounds** | Custom button sound (`idk.wav`) | `~/.local/share/sounds/` |
-| **Wallpaper** *(optional)* | Wallhaven wallpaper | `~/Pictures/Wallpapers/` |
+| **My Wallpaper** *(optional)* | Wallhaven wallpaper | `~/Pictures/Wallpapers/` |
 
 ## Install
 
