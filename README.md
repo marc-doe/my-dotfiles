@@ -119,7 +119,8 @@ Install these with your package manager (the installer tells you which are missi
 - My fish setup was built on CachyOS and sources its fish config. On other distros, remove that line from `fish/config.fish`.
 - Hope Who ever comes across this like's this ❤︎⁠.
 
-- ## changes
+ ## changes
+ 
 - ttt.png is just my .face i like to use and it is optional to use 
 
 ## License
