@@ -1,0 +1,109 @@
+config_version = 20
+
+[bar.default]
+end = [ "btn", "spacer_2", "sound", "spacer_4", "notifications", "spacer_2", "clipboard", "spacer_3", "session", "edge" ]
+start = [ "control-center", "spacer_5", "workspaces", "spacer_2", "bar", "edge" ]
+
+[lockscreen]
+wallpaper = "/home/tehan/.local/share/skwd-wall-v2/lockscreens/wallpaper-dd2725e0a2c4d75d.png"
+
+[lockscreen_widgets]
+enabled = false
+schema_version = 2
+widget_order = [ "lockscreen-login-box@DP-1" ]
+
+    [lockscreen_widgets.grid]
+    cell_size = 16
+    major_interval = 4
+    visible = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@DP-1"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 960.0
+    cy = 1018.0
+    output = "DP-1"
+    placement_height = 1200.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@DP-1".settings]
+        background_color = "surface_container"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_media_controls = true
+        show_password_reveal = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+[plugin_settings."nirikshak01/flexa"]
+player_position = "auto"
+showBarArtwork = true
+
+[plugins]
+enabled = [ "nirikshak01/flexa", "ezequiel/mango_layouts", "kenn/keybind-cheatsheet" ]
+
+[shell]
+avatar_path = "/home/tehan/pfp/ttt.png"
+
+    [shell.launcher]
+    layout = "simple"
+
+    [shell.panel]
+    launcher_position = "bottom_center"
+
+[theme]
+custom_palette = "skwd-wall"
+mode = "dark"
+source = "custom"
+
+    [theme.templates]
+    builtin_ids = [ "cava", "gtk3", "gtk4", "kcolorscheme", "kitty", "luciole", "mango", "qt" ]
+
+[wallpaper]
+enabled = false
+
+[widget.bar]
+type = "nirikshak01/flexa:bar"
+
+[widget.btn]
+type = "ezequiel/mango_layouts:btn"
+
+[widget.clock]
+format = "{:%I:%M %p}"
+
+[widget.edge]
+length = 22
+
+[widget.notifications]
+hide_when_no_unread = false
+
+[widget.sound]
+glyph = "activity-heartbeat"
+
+[widget.spacer_2]
+type = "spacer"
+
+[widget.spacer_3]
+type = "spacer"
+
+[widget.spacer_4]
+type = "spacer"
+
+[widget.spacer_5]
+type = "spacer"
+
+[widget.workspaces]
+label_source = "id"
+show_labels = true
+style = "minimal"
