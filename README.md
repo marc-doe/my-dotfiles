@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/license/marcdoe321-ui/my-dotfiles?color=c5c0ff&labelColor=131318" alt="license">
-  <img src="https://img.shields.io/github/last-commit/marcdoe321-ui/my-dotfiles?color=ebb8d0&labelColor=131318" alt="last commit">
-  <img src="https://img.shields.io/github/repo-size/marcdoe321-ui/my-dotfiles?color=c5c0ff&labelColor=131318" alt="repo size">
+  <img src="https://img.shields.io/github/license/marc-doe/my-dotfiles?color=c5c0ff&labelColor=131318" alt="license">
+  <img src="https://img.shields.io/github/last-commit/marc-doe/my-dotfiles?color=ebb8d0&labelColor=131318" alt="last commit">
+  <img src="https://img.shields.io/github/repo-size/marc-doe/my-dotfiles?color=c5c0ff&labelColor=131318" alt="repo size">
 </p>
 
 Personal config files for my Linux desktop: the **Mango** window manager with the **Noctalia** shell, plus **fish** and **fastfetch**. Everything installs through an interactive menu, so you can pick only the parts you want.
@@ -58,7 +58,7 @@ my-dotfiles/
 ## Install
 
 ```bash
-git clone https://github.com/marcdoe321-ui/my-dotfiles ~/my-dotfiles
+git clone https://github.com/marc-doe/my-dotfiles ~/my-dotfiles
 cd ~/my-dotfiles
 bash install.sh
 ```
