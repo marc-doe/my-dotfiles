@@ -6,12 +6,16 @@
 #   bash install.sh              # interactive menu (press u to switch to uninstall mode)
 #   bash install.sh --all        # no menu: install everything that is ticked by default
 #   bash install.sh --uninstall  # start in uninstall mode (add --all to skip the menu)
+#   bash install.sh --user NAME  # use another username in config paths (default: you)
 #   bash install.sh --dry-run    # show what would happen, change nothing
 #   bash install.sh --help
 #
 # Install symlinks configs into place. Anything already there is moved to
 # ~/.dotfiles_backup/<timestamp>/ first, so nothing is lost.
 # Uninstall removes those links and restores the newest backup of each file.
+# Some files contain paths like /home/tehan/... For those, the installer writes a copy with
+# the path rewritten for your username and links to that copy (the repo stays untouched).
+# Press e in the menu, or use --user NAME, to pick a different username.
 # Set NO_COLOR=1 for plain output.
 
 set -euo pipefail
@@ -19,6 +23,26 @@ set -euo pipefail
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_ROOT="$HOME/.dotfiles_backup"
 BACKUP_DIR="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"
+STAGE_ROOT="$HOME/.local/share/my-dotfiles-rendered"
+
+# The username baked into some files in this repo (paths like /home/tehan/...).
+# Installing as another user copies those files with the path rewritten.
+OLD_USER="tehan"
+OLD_HOME="/home/$OLD_USER"
+CURRENT_USER="$(id -un)"
+TARGET_USER="$CURRENT_USER"
+TARGET_HOME="$HOME"
+declare -A RENDER_CACHE=()
+
+# set_user NAME: returns 1 if NAME is not a valid username
+set_user() {
+  local name="$1"
+  if [[ ! "$name" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; then return 1; fi
+  TARGET_USER="$name"
+  if [[ "$name" == "$CURRENT_USER" ]]; then TARGET_HOME="$HOME"; else TARGET_HOME="/home/$name"; fi
+  RENDER_CACHE=()
+  return 0
+}
 
 # ---------------------------------------------------------------------------
 # COMPONENTS - edit these lists to add/remove things.
@@ -92,15 +116,24 @@ usage() {
 MODE=install
 DRY_RUN=false
 ASSUME_ALL=false
-for arg in "$@"; do
-  case "$arg" in
+USER_ARG=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --dry-run)   DRY_RUN=true ;;
     --all)       ASSUME_ALL=true ;;
     --uninstall) MODE=uninstall ;;
+    --user)      shift; USER_ARG="${1:-}"
+                 if [[ -z "$USER_ARG" ]]; then echo "--user needs a username"; exit 1; fi ;;
+    --user=*)    USER_ARG="${1#--user=}" ;;
     -h|--help)   usage; exit 0 ;;
-    *) echo "Unknown option: $arg"; usage; exit 1 ;;
+    *) echo "Unknown option: $1"; usage; exit 1 ;;
   esac
+  shift
 done
+if [[ -n "$USER_ARG" ]] && ! set_user "$USER_ARG"; then
+  echo "Invalid username: $USER_ARG (use letters, numbers, _ . -)"
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Drawing helpers
@@ -153,6 +186,13 @@ print_header() {
   fi
   printf ' %sMango · Noctalia · fish · fastfetch%s\n' "$C_PINK" "$C_RESET"
   printf ' %s%s%s\n' "$C_GRAY" "$DOTFILES_DIR" "$C_RESET"
+  if [[ "$MODE" == install ]]; then
+    if rewrite_active; then
+      printf ' %sUser:%s %s%s%s %s(✎ paths %s → %s)%s\n' "$C_GRAY" "$C_RESET" "$C_PINK" "$TARGET_USER" "$C_RESET" "$C_GRAY" "$OLD_HOME" "$TARGET_HOME" "$C_RESET"
+    else
+      printf ' %sUser:%s %s%s%s\n' "$C_GRAY" "$C_RESET" "$C_PINK" "$TARGET_USER" "$C_RESET"
+    fi
+  fi
   if [[ "$MODE" == uninstall ]]; then
     printf ' %s%sUNINSTALL MODE%s %s(removes links, restores your backups)%s\n' "$C_BOLD" "$C_RED" "$C_RESET" "$C_GRAY" "$C_RESET"
   fi
@@ -182,32 +222,75 @@ dep_label() {
   fi
 }
 
-# install status of one file: new | linked | relink | backup | missing
+# --- username rewriting -------------------------------------------------------
+
+# true when the chosen user's home differs from the one baked into the repo
+rewrite_active() { [[ "$TARGET_HOME" != "$OLD_HOME" ]]; }
+
+# does this repo path contain the old home path (and do we need to rewrite it)?
+needs_render() {
+  local rel="$1"
+  if ! rewrite_active; then return 1; fi
+  if [[ -z "${RENDER_CACHE[$rel]+x}" ]]; then
+    if grep -rqI -- "$OLD_HOME" "$DOTFILES_DIR/$rel" 2>/dev/null; then RENDER_CACHE[$rel]=1; else RENDER_CACHE[$rel]=0; fi
+  fi
+  [[ "${RENDER_CACHE[$rel]}" == 1 ]]
+}
+
+# where a link for this repo path should point: the repo itself, or a rewritten copy
+want_src() {
+  if needs_render "$1"; then printf '%s' "$STAGE_ROOT/$1"; else printf '%s' "$DOTFILES_DIR/$1"; fi
+}
+
+# is this link target something this installer created?
+is_ours() { [[ "$1" == "$DOTFILES_DIR"/* || "$1" == "$STAGE_ROOT"/* ]]; }
+
+esc_sed() { printf '%s' "$1" | sed -e 's/[\\&#]/\\&/g'; }
+
+# copy a repo path into the staging folder and rewrite the old home path in its text files
+render_to_stage() {
+  local rel="$1" out="$STAGE_ROOT/$1" f new_e
+  run rm -rf "$out"
+  run mkdir -p "$(dirname "$out")"
+  run cp -a "$DOTFILES_DIR/$rel" "$out"
+  if ! $DRY_RUN; then
+    new_e="$(esc_sed "$TARGET_HOME")"
+    while IFS= read -r -d '' f; do
+      sed -i "s#${OLD_HOME}#${new_e}#g" "$f"
+    done < <(grep -rIlZ -- "$OLD_HOME" "$out" 2>/dev/null || true)
+  fi
+}
+
+# install status of one file: new | linked | refresh | relink | backup | missing
 link_status() {
-  local src="$DOTFILES_DIR/$1" dest="$HOME/$2"
+  local rel="$1" src="$DOTFILES_DIR/$1" dest="$HOME/$2" want
+  want="$(want_src "$rel")"
   if [[ ! -e "$src" ]]; then echo "missing"
-  elif [[ -L "$dest" && "$(readlink "$dest")" == "$src" ]]; then echo "linked"
-  elif [[ -L "$dest" && "$(readlink "$dest")" == "$DOTFILES_DIR"/* ]]; then echo "relink"
+  elif [[ -L "$dest" && "$(readlink "$dest")" == "$want" ]]; then
+    if needs_render "$rel"; then echo "refresh"; else echo "linked"; fi
+  elif [[ -L "$dest" ]] && is_ours "$(readlink "$dest")"; then echo "relink"
   elif [[ -e "$dest" || -L "$dest" ]]; then echo "backup"
   else echo "new"
   fi
 }
 
 comp_status() {
-  local i=$1 f st any_backup=0 any_missing=0 all_ok=1
+  local i=$1 f st any_backup=0 any_missing=0 any_new=0 all_ok=1
   for f in ${FILES[i]}; do
     st="$(link_status "${f%%:*}" "${f##*:}")"
     case "$st" in
       missing)       any_missing=1; all_ok=0 ;;
       linked)        ;;
       backup|relink) any_backup=1; all_ok=0 ;;
+      new)           any_new=1; all_ok=0 ;;
       *)             all_ok=0 ;;
     esac
   done
   if   (( any_missing )); then echo missing
   elif (( all_ok ));      then echo linked
   elif (( any_backup ));  then echo backup
-  else echo new
+  elif (( any_new ));     then echo new
+  else echo refresh
   fi
 }
 
@@ -217,6 +300,7 @@ badge() {
     new)     printf '%s+ new%s'             "$C_BLUE"   "$C_RESET" ;;
     backup)  printf '%s↻ will back up%s'    "$C_YELLOW" "$C_RESET" ;;
     missing) printf '%s✗ missing in repo%s' "$C_RED"    "$C_RESET" ;;
+    refresh) printf '%s✎ will refresh%s'       "$C_PINK"   "$C_RESET" ;;
   esac
 }
 
@@ -226,6 +310,7 @@ file_sym() {
     new)           printf '%s+%s' "$C_BLUE"   "$C_RESET" ;;
     backup|relink) printf '%s↻%s' "$C_YELLOW" "$C_RESET" ;;
     missing)       printf '%s✗%s' "$C_RED"    "$C_RESET" ;;
+    refresh)       printf '%s✎%s' "$C_PINK"   "$C_RESET" ;;
   esac
 }
 
@@ -236,6 +321,7 @@ file_word() {
     relink)  printf 'old link, will be replaced' ;;
     backup)  printf 'exists, will be backed up' ;;
     missing) printf 'missing in repo' ;;
+    refresh) printf 'paths rewritten, will refresh' ;;
   esac
 }
 
@@ -244,7 +330,7 @@ file_word() {
 # is the destination a symlink into this repo?  linked | none
 unlink_status() {
   local dest="$HOME/$1"
-  if [[ -L "$dest" && "$(readlink "$dest")" == "$DOTFILES_DIR"/* ]]; then echo linked; else echo none; fi
+  if [[ -L "$dest" ]] && is_ours "$(readlink "$dest")"; then echo linked; else echo none; fi
 }
 
 # newest backup copy of a file (skips dead links and links back into this repo)
@@ -255,7 +341,7 @@ find_backup() {
     if [[ ! -e "$cand" && ! -L "$cand" ]]; then continue; fi
     if [[ -L "$cand" ]]; then
       if [[ ! -e "$cand" ]]; then continue; fi
-      case "$(readlink -f "$cand")" in "$DOTFILES_DIR"/*) continue ;; esac
+      case "$(readlink -f "$cand")" in "$DOTFILES_DIR"/*|"$STAGE_ROOT"/*) continue ;; esac
     fi
     found="$cand"
   done
@@ -292,6 +378,7 @@ ubadge() {
 # ---------------------------------------------------------------------------
 cursor=0
 KEY=""
+MENU_MSG=""
 
 draw_list() {
   local i mark st badge_txt
@@ -327,6 +414,9 @@ draw_details() {
       printf '  %s %s%s%s %s→%s %s~/%s%s  %s(%s)%s\n' \
         "$(file_sym "$st")" "$C_TEXT" "$src" "$C_RESET" "$C_GRAY" "$C_RESET" \
         "$C_TEXT" "$dest" "$C_RESET" "$C_GRAY" "$(file_word "$st")" "$C_RESET"
+      if needs_render "$src"; then
+        bar; printf '      %s✎ rewrites %s → %s%s\n' "$C_PINK" "$OLD_HOME" "$TARGET_HOME" "$C_RESET"
+      fi
     else
       if [[ "$(unlink_status "$dest")" == linked ]]; then
         bk="$(find_backup "$dest")"
@@ -364,7 +454,7 @@ draw_footer() {
   if [[ "$MODE" == uninstall ]]; then other="install"; fi
   k() { printf '%s%s%s %s%s%s   ' "$C_PURPLE" "$1" "$C_RESET" "$C_GRAY" "$2" "$C_RESET"; }
   printf ' '
-  k "↑↓" "move"; k "space" "tick"; k "a" "all"; k "n" "none"; k "u" "$other mode"; k "enter" "go"; k "q" "quit"
+  k "↑↓" "move"; k "space" "tick"; k "a" "all"; k "n" "none"; k "u" "$other"; k "e" "user"; k "enter" "go"; k "q" "quit"
   printf '\n'
 }
 
@@ -374,6 +464,7 @@ draw() {
   draw_list
   draw_details
   draw_footer
+  if [[ -n "$MENU_MSG" ]]; then printf ' %s%s%s\n' "$C_YELLOW" "$MENU_MSG" "$C_RESET"; fi
 }
 
 read_key() {
@@ -400,6 +491,14 @@ menu() {
       a|A) for i in "${!SELECTED[@]}"; do SELECTED[i]=1; done ;;
       n|N) for i in "${!SELECTED[@]}"; do SELECTED[i]=0; done ;;
       u|U) if [[ "$MODE" == install ]]; then MODE=uninstall; else MODE=install; fi ;;
+      e|E) printf '\033[?25h\n %sUsername for config paths%s [%s]: ' "$C_PINK" "$C_RESET" "$TARGET_USER"
+           newuser=""
+           IFS= read -r newuser || newuser=""
+           printf '\033[?25l'
+           MENU_MSG=""
+           if [[ -n "$newuser" ]] && ! set_user "$newuser"; then
+             MENU_MSG="Invalid username: $newuser (use letters, numbers, _ . -)"
+           fi ;;
       q|Q) printf '\033[?25h\033[H\033[2J'; echo "Cancelled."; exit 0 ;;
       '') break ;;
     esac
@@ -410,7 +509,7 @@ menu() {
 # ---------------------------------------------------------------------------
 # Install / uninstall
 # ---------------------------------------------------------------------------
-n_linked=0; n_ok=0; n_backup=0; n_skipped=0; n_unlinked=0; n_restored=0
+n_linked=0; n_ok=0; n_backup=0; n_skipped=0; n_unlinked=0; n_restored=0; n_rendered=0
 done_files=0; total_files=0
 declare -A MISS_FOR=()
 MISS_ORDER=()
@@ -426,7 +525,7 @@ progress() {
 }
 
 install_component() {
-  local i=$1 f src_rel dest_rel src dest d note lbl
+  local i=$1 f src_rel dest_rel src dest d note lbl want rendered old
   printf '%s%s%s\n' "$C_BOLD$C_PINK" "${NAMES[i]}" "$C_RESET"
   for f in ${FILES[i]}; do
     src_rel="${f%%:*}"
@@ -442,15 +541,30 @@ install_component() {
       continue
     fi
 
-    if [[ -L "$dest" && "$(readlink "$dest")" == "$src" ]]; then
-      printf '  %s✓%s ~/%s %s(already linked)%s\n' "$C_GREEN" "$C_RESET" "$dest_rel" "$C_GRAY" "$C_RESET"
+    want="$src"
+    rendered=false
+    if needs_render "$src_rel"; then
+      rendered=true
+      want="$STAGE_ROOT/$src_rel"
+      render_to_stage "$src_rel"
+      n_rendered=$((n_rendered + 1))
+    fi
+
+    if [[ -L "$dest" && "$(readlink "$dest")" == "$want" ]]; then
+      if $rendered; then
+        printf '  %s✎%s ~/%s %s(paths rewritten for %s)%s\n' "$C_PINK" "$C_RESET" "$dest_rel" "$C_GRAY" "$TARGET_USER" "$C_RESET"
+      else
+        printf '  %s✓%s ~/%s %s(already linked)%s\n' "$C_GREEN" "$C_RESET" "$dest_rel" "$C_GRAY" "$C_RESET"
+      fi
       n_ok=$((n_ok + 1))
       continue
     fi
 
-    if [[ -L "$dest" && "$(readlink "$dest")" == "$DOTFILES_DIR"/* ]]; then
-      # stale link into this repo (for example from an older folder layout): just replace it
+    if [[ -L "$dest" ]] && is_ours "$(readlink "$dest")"; then
+      # stale link made by this installer (older folder layout, or another username): replace it
+      old="$(readlink "$dest")"
       run rm "$dest"
+      if [[ "$old" == "$STAGE_ROOT"/* && "$old" != "$want" ]]; then run rm -rf "$old"; fi
       note=" ${C_GRAY}(replaced old link)${C_RESET}"
     elif [[ -e "$dest" || -L "$dest" ]]; then
       run mkdir -p "$BACKUP_DIR/$(dirname "$dest_rel")"
@@ -459,8 +573,9 @@ install_component() {
       n_backup=$((n_backup + 1))
     fi
 
+    if $rendered; then note+=" ${C_PINK}(✎ paths rewritten)${C_RESET}"; fi
     run mkdir -p "$(dirname "$dest")"
-    run ln -s "$src" "$dest"
+    run ln -s "$want" "$dest"
     if $DRY_RUN; then
       printf '  %s●%s would link ~/%s %s←%s %s%s\n' "$C_PURPLE" "$C_RESET" "$dest_rel" "$C_GRAY" "$C_RESET" "$src_rel" "$note"
     else
@@ -484,7 +599,7 @@ install_component() {
 }
 
 uninstall_component() {
-  local i=$1 f dest_rel dest bk v_unlink="unlinked" v_restore="restored"
+  local i=$1 f dest_rel dest bk old v_unlink="unlinked" v_restore="restored"
   if $DRY_RUN; then v_unlink="would unlink"; v_restore="would restore"; fi
   printf '%s%s%s\n' "$C_BOLD$C_PINK" "${NAMES[i]}" "$C_RESET"
   for f in ${FILES[i]}; do
@@ -492,9 +607,11 @@ uninstall_component() {
     dest="$HOME/$dest_rel"
     done_files=$((done_files + 1))
 
-    if [[ -L "$dest" && "$(readlink "$dest")" == "$DOTFILES_DIR"/* ]]; then
+    if [[ -L "$dest" ]] && is_ours "$(readlink "$dest")"; then
       bk="$(find_backup "$dest_rel")"
+      old="$(readlink "$dest")"
       run rm "$dest"
+      if [[ "$old" == "$STAGE_ROOT"/* ]]; then run rm -rf "$old"; fi
       n_unlinked=$((n_unlinked + 1))
       if [[ -n "$bk" ]]; then
         run mkdir -p "$(dirname "$dest")"
@@ -509,7 +626,18 @@ uninstall_component() {
       n_skipped=$((n_skipped + 1))
     fi
   done
+  if ! $DRY_RUN && [[ -d "$STAGE_ROOT" ]]; then
+    find "$STAGE_ROOT" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+    rmdir "$STAGE_ROOT" 2>/dev/null || true
+  fi
   progress
+}
+
+# remove empty folders (and the staging root itself) left over in the rewritten-copies area
+prune_stage() {
+  if $DRY_RUN || [[ ! -d "$STAGE_ROOT" ]]; then return 0; fi
+  find "$STAGE_ROOT" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  rmdir "$STAGE_ROOT" 2>/dev/null || true
 }
 
 summary() {
@@ -523,6 +651,10 @@ summary() {
       "$C_RED" "$n_skipped" "$C_RESET"
     if (( n_backup > 0 )) && ! $DRY_RUN; then
       bar; printf '%sOld files saved in:%s %s\n' "$C_GRAY" "$C_RESET" "$BACKUP_DIR"
+    fi
+    if (( n_rendered > 0 )); then
+      bar; printf '%s✎ %d item(s) copied with %s → %s%s\n' "$C_PINK" "$n_rendered" "$OLD_HOME" "$TARGET_HOME" "$C_RESET"
+      bar; printf '%s  copies live in %s: edit the repo version and re-run to update%s\n' "$C_GRAY" "${STAGE_ROOT/#$HOME/\~}" "$C_RESET"
     fi
     if [[ ${#MISS_ORDER[@]} -gt 0 ]]; then
       bar; printf '\n'
@@ -596,4 +728,5 @@ for i in "${chosen[@]}"; do
   if [[ "$MODE" == install ]]; then install_component "$i"; else uninstall_component "$i"; fi
 done
 
+prune_stage
 summary
